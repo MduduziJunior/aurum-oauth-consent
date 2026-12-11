@@ -6,16 +6,18 @@ const URL_BASE='https://eqyaofdumivrbnxiunzq.supabase.co';
 const PUBLIC_KEY="sb_publishable_XPvN2h2PTOh7ZnMM1fTgmQ_Ox4dKy2g";
 const CLIENT='b49ca920-e61c-40ea-b074-bec040ca3e3c';
 const CALLBACK='https://chatgpt.com/connector/oauth/D03PpX3GYjYy';
+const TEST_CLIENT='00985b07-4556-4fc9-b628-0a7d2f8f0cde';
+const TEST_CALLBACK='http://127.0.0.1:8765/callback';
 const $=id=>document.getElementById(id);
 const requestId=new URL(location.href).searchParams.get('authorization_id');
 const say=m=>{$('status').textContent=m;};
 const stop=m=>{$('allow').disabled=true;$('deny').disabled=true;$('login').hidden=true;say(m);};
-const callback=v=>{const u=new URL(v),b=new URL(CALLBACK);if(u.protocol!=='https:'||u.username||u.password||u.origin!==b.origin||u.pathname!==b.pathname||u.hash)throw Error('Unexpected callback');return u.href;};
+const callback=(v,expected)=>{if(![CALLBACK,TEST_CALLBACK].includes(expected))throw Error('Unexpected callback');const u=new URL(v),b=new URL(expected);if(u.protocol!==b.protocol||u.username||u.password||u.origin!==b.origin||u.pathname!==b.pathname||u.hash)throw Error('Unexpected callback');return u.href;};
 async function start(){
  if(!requestId||requestId.length>200||!/^[\w-]+$/.test(requestId)){stop('Consent page is ready. Start the OAuth connection in ChatGPT to continue.');return;}
  const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm');
  const client=createClient(URL_BASE,PUBLIC_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
- let busy=false,originalUserId=null,deadline=0,timer;
+ let busy=false,originalUserId=null,deadline=0,timer,reviewedCallback=null;
  $('login').hidden=false;say('Sign in with your staging test account.');
  async function verify(){if(Date.now()>deadline)throw Error('Expired');const {data,error}=await client.auth.getUser();if(error||data?.user?.id!==originalUserId||data.user.is_anonymous)throw Error('Session changed');}
  async function review(){
@@ -23,13 +25,16 @@ async function start(){
   if(error||!data)throw Error('Request unavailable');
   if(!('authorization_id' in data)){stop('This request has already been authorized. Revoke the prior grant in staging and restart for a fresh consent review.');return;}
   const scopes=String(data.scope||'').trim().split(/\s+/).filter(Boolean);
-  if(data.authorization_id!==requestId||data.client?.id!==CLIENT||data.redirect_uri!==CALLBACK||scopes.length!==1||scopes[0]!=='email')throw Error('Client, callback or scopes differ');
-  $('details').textContent='Application: Aurum Imperium Financial Assistant · Scope: email · Access: read-only synthetic financial records.';
+  const original=data.client?.id===CLIENT&&data.redirect_uri===CALLBACK&&scopes.length===1&&scopes[0]==='email';
+  const validation=data.client?.id===TEST_CLIENT&&data.redirect_uri===TEST_CALLBACK&&scopes.slice().sort().join(' ')==='email offline_access openid';
+  if(data.authorization_id!==requestId||(!original&&!validation))throw Error('Client, callback or scopes differ');
+  reviewedCallback=data.redirect_uri;
+  $('details').textContent=validation?'Application: Aurum OAuth Validation · Scopes: openid, email, offline_access · Local authentication test only; no financial access.':'Application: Aurum Imperium Financial Assistant · Scope: email · Access: read-only synthetic financial records.';
   $('login').hidden=true;$('review').hidden=false;deadline=Date.now()+120000;timer=setTimeout(()=>stop('Consent expired. Restart the connection in ChatGPT.'),120000);
   $('allow').disabled=false;$('deny').disabled=false;say('Review this request. Approve only if you initiated it.');
  }
  $('login').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('signin').disabled=true;say('Verifying staging login…');let password=$('password').value;$('password').value='';try{const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password});password='';if(error||!data?.user||data.user.is_anonymous){say('Staging sign-in failed. Check your test credentials.');return;}originalUserId=data.user.id;await review();}catch{stop('Unable to verify OAuth request. Restart and check the registered callback and scopes.');}finally{password='';busy=false;$('signin').disabled=false;}};
- async function decide(approved){if(busy)return;busy=true;$('allow').disabled=true;$('deny').disabled=true;say('Verifying authorization…');try{await verify();const r=approved?await client.auth.oauth.approveAuthorization(requestId,{skipBrowserRedirect:true}):await client.auth.oauth.denyAuthorization(requestId,{skipBrowserRedirect:true});if(r.error||!r.data?.redirect_url)throw Error('Consent response unavailable');const dest=callback(r.data.redirect_url);clearTimeout(timer);location.assign(dest);}catch{stop('Authorization failed. Restart the connection.');}}
+ async function decide(approved){if(busy)return;busy=true;$('allow').disabled=true;$('deny').disabled=true;say('Verifying authorization…');try{await verify();const r=approved?await client.auth.oauth.approveAuthorization(requestId,{skipBrowserRedirect:true}):await client.auth.oauth.denyAuthorization(requestId,{skipBrowserRedirect:true});if(r.error||!r.data?.redirect_url)throw Error('Consent response unavailable');const dest=callback(r.data.redirect_url,reviewedCallback);clearTimeout(timer);location.assign(dest);}catch{stop('Authorization failed. Restart the connection.');}}
  $('allow').onclick=()=>decide(true);$('deny').onclick=()=>decide(false);
 }
 start().catch(()=>stop('Unable to initialize staging sign-in. Check your network and restart.'));
