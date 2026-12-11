@@ -23,7 +23,19 @@ async function start(){
  async function review(){
   const {data,error}=await client.auth.oauth.getAuthorizationDetails(requestId);
   if(error||!data)throw Error('Request unavailable');
-  if(!('authorization_id' in data)){stop('This request has already been authorized. Revoke the prior grant in staging and restart for a fresh consent review.');return;}
+  if(!('authorization_id' in data)){
+   // Supabase can return a redirect for a previously granted authorization.
+   // Permit explicit continuation ONLY for this staging owner's local validation callback.
+   if(originalUserId!=='43b6c67d-8507-4e9b-bc87-8a3ef103bb74'||typeof data.redirect_url!=='string')throw Error('Existing grant not eligible');
+   const dest=callback(data.redirect_url,TEST_CALLBACK), u=new URL(dest);
+   if(u.searchParams.getAll('code').length!==1||!u.searchParams.get('code')||u.searchParams.getAll('state').length!==1||!u.searchParams.get('state')||u.searchParams.has('error'))throw Error('Invalid validation callback');
+   $('details').textContent='Aurum OAuth Validation: you previously approved this staging grant. Continue only if you just started the local Python test. No financial access.';
+   $('login').hidden=true;$('review').hidden=false;deadline=Date.now()+120000;timer=setTimeout(()=>stop('Validation review expired. Restart the local test.'),120000);
+   $('allow').textContent='Continue existing staging validation';$('allow').disabled=false;$('deny').disabled=false;say('Existing staging grant found. Confirm continuation to your local test.');
+   $('allow').onclick=async()=>{if(busy)return;busy=true;$('allow').disabled=true;$('deny').disabled=true;try{await verify();clearTimeout(timer);location.assign(dest);}catch{stop('Unable to verify staging session. Restart.');}};
+   $('deny').onclick=()=>{clearTimeout(timer);stop('Continuation cancelled. No redirect performed.');};
+   return;
+  }
   const scopes=String(data.scope||'').trim().split(/\s+/).filter(Boolean);
   const original=data.client?.id===CLIENT&&data.redirect_uri===CALLBACK&&scopes.length===1&&scopes[0]==='email';
   const validation=data.client?.id===TEST_CLIENT&&data.redirect_uri===TEST_CALLBACK&&scopes.slice().sort().join(' ')==='email offline_access openid';
