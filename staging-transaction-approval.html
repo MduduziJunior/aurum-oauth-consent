@@ -24,6 +24,7 @@ function operation(v){
  if(module==='etf'&&d.operation==='reserve_purchase'&&d.ticker==='0050.TW'&&Number.isInteger(d.units)&&d.units>=1&&d.units<=1000&&Number.isFinite(d.price)&&d.price>=.01&&d.price<=10000&&Number.isFinite(d.fees)&&d.fees>=0&&d.fees<=1000&&Number.isFinite(d.total_twd)&&d.total_twd>0&&d.total_twd<=10000&&Math.abs(d.units*d.price+d.fees-d.total_twd)<1e-7)return {...d,amount_twd:d.total_twd,moduleLabel:'ETF Portfolio',typeLabel:'Reserve purchase',account:'Synthetic ETF reserve',category:d.ticker,etf:true};
  if(!Number.isFinite(d.amount_twd)||d.amount_twd<.01||d.amount_twd>1000)throw Error('Unsupported proposal');
  if(module==='budgeting'&&d.operation==='income'&&d.account==='Synthetic Bank'&&d.category==='Salary')return {...d,moduleLabel:'Budgeting',typeLabel:'Income'};
+ if(module==='projects'&&d.operation==='service_sale'&&d.account==='Bank')return {...d,moduleLabel:'Projects',typeLabel:'Commercial service sale',category:'Service revenue'};
  if(module==='cash_savings'&&d.operation==='interest_credit')return {...d,moduleLabel:'Cash Savings',typeLabel:'Interest credit',account:'Synthetic savings jar',category:'Interest (not capital)'};
  throw Error('Unsupported proposal');
 }
