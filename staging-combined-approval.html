@@ -51,6 +51,7 @@ function operation(v){
  if(module==='etf'&&d.operation==='dividend_credit'&&d.ticker==='0050.TW'&&Number.isFinite(d.amount_twd)&&d.amount_twd>=.01&&d.amount_twd<=1000)return {...d,moduleLabel:'ETF Portfolio',typeLabel:'Dividend credit (income, not contributed capital)',account:'Synthetic ETF reserve',category:d.ticker};
  if(!Number.isFinite(d.amount_twd)||d.amount_twd<.01||d.amount_twd>1000)throw Error('Unsupported proposal');
  if(module==='budgeting'&&d.operation==='income'&&d.account==='Synthetic Bank'&&d.category==='Salary')return {...d,moduleLabel:'Budgeting',typeLabel:'Income'};
+ if(module==='budgeting'&&d.operation==='expense'&&d.account==='Synthetic Bank'&&d.category==='General expense')return {...d,moduleLabel:'Budgeting',typeLabel:'Paid expense (bank decreases)'};
  if(module==='projects'&&d.operation==='service_sale'&&d.account==='Bank')return {...d,moduleLabel:'Projects',typeLabel:'Commercial service sale',category:'Service revenue'};
  if(module==='cash_savings'&&d.operation==='interest_credit')return {...d,moduleLabel:'Cash Savings',typeLabel:'Interest credit',account:'Synthetic savings jar',category:'Interest (not capital)'};
  throw Error('Unsupported proposal');
