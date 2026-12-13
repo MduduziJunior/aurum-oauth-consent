@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src https://eqyaofdumivrbnxiunzq.supabase.co;form-action 'none';base-uri 'none';object-src 'none'"><title>Aurum Imperium — Staging approval</title><style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;background:#101b16;color:#edf0eb;margin:0}main{max-width:580px;margin:6vh auto;padding:24px;background:#18271f;border:1px solid #a99255;border-radius:14px}h1{font-size:25px}label{display:block;margin:10px 0 4px}input,button{font:inherit;border:1px solid #b5a36d;border-radius:7px;padding:10px;width:100%}input{background:#101b16;color:#fff}button{background:#dfc27c;color:#101b16;margin-top:12px;cursor:pointer;font-weight:600}button:disabled{opacity:.5;cursor:default}#cancel{background:transparent;color:#edf0eb}dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}dd{margin:0;overflow-wrap:anywhere}small{color:#c6d2c9}[hidden]{display:none!important}#status{overflow-wrap:anywhere}</style></head><body><main><small>AURUM IMPERIUM · ISOLATED STAGING ONLY</small><h1>Combined staging review</h1><p>Sign in once to review separate synthetic proposals. Each proposal requires an individual approval. This page never executes financial transactions or writes to your original Investment Tracker.</p><p id="progress" role="status"></p><p id="results" role="status"></p><p id="status" role="status">Checking request…</p><form id="login" hidden><label for="email">Staging email</label><input id="email" type="email" autocomplete="username" required><label for="password">Staging password</label><input id="password" type="password" autocomplete="current-password" required><button id="signin" type="submit">Sign in and review</button><small>Never enter your production credentials.</small></form><section id="review" hidden><dl id="details"></dl><button id="approve" disabled>Approve this synthetic transaction</button><button id="skip">Skip this proposal</button><button id="cancel">End review and sign out</button></section><small>Authentication stays in memory. Return to ChatGPT after approving. No financial data or credentials are stored by this page.</small></main>
+<script type="module">
+const base='https://eqyaofdumivrbnxiunzq.supabase.co', key='sb_publishable_XPvN2h2PTOh7ZnMM1fTgmQ_Ox4dKy2g';
+const $=id=>document.getElementById(id), say=x=>{$('status').textContent=x};
+const ids=new URLSearchParams(location.hash.slice(1)).getAll('proposal');
+let id=null,index=0;const decisions=[],usedModules=new Set();
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+let token=null,review=null,busy=false;
+const validIds=ids.length>=1&&ids.length<=8&&new Set(ids).size===ids.length&&ids.every(x=>uuid.test(x));
+async function request(path,payload,authenticated=true){
+ const headers={apikey:key,'content-type':'application/json',accept:'application/json'};
+ if(authenticated){if(!token)throw Error('Session required');headers.authorization='Bearer '+token;}
+ const r=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(payload),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+ if(!r.ok)throw Error('Request rejected ('+r.status+').');
+ return r.json();
+}
+const rpc=(name,body)=>request('/rest/v1/rpc/'+name,body);
+function operation(v){
+ if(!v||v.batch_id!==id||v.environment!=='isolated_staging'||v.actual_financial_records_changed!==false||v.native_cloud_registration!==false||!['native-variable-v2','native-linked-v1','native-linked-etf-v1'].includes(v.manifest?.protocol)||v.manifest.scope!=='synthetic_offline_only')throw Error('Unexpected proposal');
+ const ops=v.manifest.operations;
+ if(v.manifest.protocol==='native-linked-etf-v1'){
+ const d=v.manifest.details,p=v.manifest.preview,g=v.manifest.expected_revisions;
+ const eq=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<.000001;
+ if(Object.keys(ops??{}).sort().join('|')!=='budgeting|etf'||ops.budgeting?.operation!=='linked_bank_posting'||ops.etf?.operation!==d?.kind||!['deposit','withdrawal'].includes(d?.kind)||d.currency!=='TWD'||!Number.isFinite(d.amount_twd)||d.amount_twd<.01||d.amount_twd>1000||typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date)||!p||!g||!Number.isSafeInteger(g.budgeting)||!Number.isSafeInteger(g.etf)||p.kind!==d.kind||p.amount_twd!==d.amount_twd||p.income_effect!==0||p.expense_effect!==0||p.valuation_complete!==false||!eq(p.combined_before,p.combined_after)||!eq(p.bank_before+p.reserve_before,p.combined_before)||!eq(p.bank_after+p.reserve_after,p.combined_after)||!eq(p.reserve_after-p.reserve_before,d.kind==='deposit'?d.amount_twd:-d.amount_twd)||!eq(p.bank_after-p.bank_before,d.kind==='deposit'?-d.amount_twd:d.amount_twd)||!eq(p.contributions_after-p.contributions_before,d.kind==='deposit'?d.amount_twd:-d.amount_twd))throw Error('Unsupported linked ETF proposal');
+ return {...d,moduleLabel:'ETF Portfolio + Budgeting',typeLabel:d.kind==='deposit'?'Atomic ETF reserve deposit':'Atomic ETF reserve withdrawal',account:'Synthetic Bank / ETF reserve',category:'Internal transfer (not income or expense)',linkedETF:true,preview:p,revisions:g};
+ }
+ if(v.manifest.protocol==='native-linked-v1'){
+ const d=v.manifest.details,p=v.manifest.preview,g=v.manifest.expected_revisions;
+ const eq=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<.000001;
+ if(Object.keys(ops??{}).sort().join('|')!=='budgeting|cash_savings'||ops.budgeting?.operation!=='linked_bank_posting'||ops.cash_savings?.operation!==d?.kind||!['deposit','withdrawal'].includes(d?.kind)||d.currency!=='TWD'||!Number.isFinite(d.amount_twd)||d.amount_twd<.01||d.amount_twd>1000||typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date)||!p||!g||!Number.isSafeInteger(g.budgeting)||!Number.isSafeInteger(g.cash_savings)||p.kind!==d.kind||p.amount_twd!==d.amount_twd||p.income_effect!==0||p.expense_effect!==0||!eq(p.combined_before,p.combined_after)||!eq(p.bank_before+p.savings_before,p.combined_before)||!eq(p.bank_after+p.savings_after,p.combined_after)||!eq(p.savings_after-p.savings_before,d.kind==='deposit'?d.amount_twd:-d.amount_twd)||!eq(p.bank_after-p.bank_before,d.kind==='deposit'?-d.amount_twd:d.amount_twd))throw Error('Unsupported linked proposal');
+ return {...d,moduleLabel:'Cash Savings + Budgeting',typeLabel:d.kind==='deposit'?'Atomic savings deposit':'Atomic savings withdrawal',account:'Synthetic Bank / synthetic savings jar',category:'Internal transfer (not income or expense)',linked:true,preview:p,revisions:g};
+ }
+ if(!ops||Object.keys(ops).length!==1)throw Error('Unsupported proposal');
+ const module=Object.keys(ops)[0],d=ops[module];
+ if(module==='cfd'&&d?.test_kind==='atomic_lifecycle_v1'){
+ const exact={"exit":1.11,"size":1000,"entry":1.1,"net_usd":10,"add_time":"14:00","add_entry":1.102,"add_units":500,"direction":"BUY","exit_date":"2026-12-12","exit_time":"16:00","operation":"completed_trade","stop_loss":1.095,"test_kind":"atomic_lifecycle_v1","adjust_leg":"initial","entry_date":"2026-12-12","entry_time":"13:00","instrument":"EUR/USD","adjust_time":"15:15","final_units":1100,"partial_leg":"initial","take_profit":1.11,"add_cost_usd":0.5,"partial_exit":1.105,"partial_time":"15:00","add_stop_loss":1.097,"exit_cost_usd":0.5,"partial_units":400,"entry_cost_usd":1,"value_per_unit":1,"add_take_profit":1.11,"final_gross_usd":10,"adjust_stop_loss":1.1,"partial_gross_usd":2};
+ if(Object.keys(d).length!==Object.keys(exact).length||Object.keys(exact).some(k=>d[k]!==exact[k]))throw Error('Unsupported lifecycle manifest');
+ return {...d,moduleLabel:'CFD Journal',typeLabel:'Atomic synthetic trade lifecycle',amount_twd:0,date:d.exit_date,account:'Synthetic CFD account (USD)',category:d.instrument,cfd:true,lifecycle:true,cost_usd:2};
+ }
+ if(module==='cfd'&&d?.operation==='completed_trade'){
+ const prices=[d.entry,d.exit,d.stop_loss,d.take_profit],dateOK=x=>typeof x==='string'&&/^2026-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x,timeOK=x=>typeof x==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(x);
+ const gross=(d.direction==='BUY'?1:-1)*(d.exit-d.entry)*d.size*d.value_per_unit;
+ if(!['EUR/USD','GBP/USD','AUD/USD'].includes(d.instrument)||!['BUY','SELL'].includes(d.direction)||!prices.every(x=>Number.isFinite(x)&&x>=.00001&&x<=10&&Math.abs(x*100000-Math.round(x*100000))<1e-7)||!Number.isInteger(d.size)||d.size<1||d.size>10000||!Number.isFinite(d.value_per_unit)||d.value_per_unit<.01||d.value_per_unit>10||!Number.isFinite(d.cost_usd)||d.cost_usd<0||d.cost_usd>100||!dateOK(d.entry_date)||!dateOK(d.exit_date)||!timeOK(d.entry_time)||!timeOK(d.exit_time)||d.entry_date+'T'+d.entry_time>=d.exit_date+'T'+d.exit_time||!(d.direction==='BUY'?d.stop_loss<d.entry&&d.take_profit>d.entry:d.stop_loss>d.entry&&d.take_profit<d.entry)||!Number.isFinite(d.net_usd)||Math.abs(gross-d.cost_usd-d.net_usd)>1e-7)throw Error('Unsupported CFD proposal');
+ return {...d,moduleLabel:'CFD Journal',typeLabel:'Completed synthetic trade',amount_twd:0,date:d.exit_date,account:'Synthetic CFD account (USD)',category:d.instrument,cfd:true};
+ }
+ if(!d||typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date))throw Error('Unsupported proposal');
+ if(module==='etf'&&d.operation==='reserve_purchase'&&d.ticker==='0050.TW'&&Number.isInteger(d.units)&&d.units>=1&&d.units<=1000&&Number.isFinite(d.price)&&d.price>=.01&&d.price<=10000&&Number.isFinite(d.fees)&&d.fees>=0&&d.fees<=1000&&Number.isFinite(d.total_twd)&&d.total_twd>0&&d.total_twd<=10000&&Math.abs(d.units*d.price+d.fees-d.total_twd)<1e-7)return {...d,amount_twd:d.total_twd,moduleLabel:'ETF Portfolio',typeLabel:'Reserve purchase',account:'Synthetic ETF reserve',category:d.ticker,etf:true};
+ if(module==='etf'&&d.operation==='reserve_sale'&&d.ticker==='0050.TW'&&Number.isInteger(d.units)&&d.units>=1&&d.units<=1000&&Number.isFinite(d.price)&&d.price>=.01&&d.price<=10000&&Number.isFinite(d.fees)&&d.fees>=0&&d.fees<=1000&&Number.isFinite(d.net_twd)&&d.net_twd>0&&d.net_twd<=10000&&Math.abs(d.units*d.price-d.fees-d.net_twd)<1e-7)return {...d,amount_twd:d.net_twd,moduleLabel:'ETF Portfolio',typeLabel:'FIFO reserve sale',account:'Synthetic ETF reserve',category:d.ticker,etfSale:true};
+ if(module==='etf'&&d.operation==='dividend_credit'&&d.ticker==='0050.TW'&&Number.isFinite(d.amount_twd)&&d.amount_twd>=.01&&d.amount_twd<=1000)return {...d,moduleLabel:'ETF Portfolio',typeLabel:'Dividend credit (income, not contributed capital)',account:'Synthetic ETF reserve',category:d.ticker};
+ if(!Number.isFinite(d.amount_twd)||d.amount_twd<.01||d.amount_twd>1000)throw Error('Unsupported proposal');
+ if(module==='budgeting'&&d.operation==='income'&&d.account==='Synthetic Bank'&&d.category==='Salary')return {...d,moduleLabel:'Budgeting',typeLabel:'Income'};
+ if(module==='projects'&&d.operation==='service_sale'&&d.account==='Bank')return {...d,moduleLabel:'Projects',typeLabel:'Commercial service sale',category:'Service revenue'};
+ if(module==='cash_savings'&&d.operation==='interest_credit')return {...d,moduleLabel:'Cash Savings',typeLabel:'Interest credit',account:'Synthetic savings jar',category:'Interest (not capital)'};
+ throw Error('Unsupported proposal');
+}
+function show(v){
+ const d=operation(v);const expiry=Date.parse(v.expires_at);
+ if(v.status==='approved'||v.status==='completed'){finish(v);return}
+ if(v.status!=='pending'||!Number.isFinite(expiry)||expiry<=Date.now()||!(/^[0-9a-f]{64}$/.test(v.review_digest??'')))throw Error('Expired or invalid approval');
+ review=v;
+ $('details').replaceChildren();
+ for(const [label,value] of [['Module',d.moduleLabel],['Transaction',d.typeLabel],['Amount',d.cfd?'USD '+d.net_usd.toFixed(2)+' net P/L':'NT$'+d.amount_twd.toFixed(2)],['Date',d.date],['Account',d.account],['Category',d.category],...(d.cfd?[['Direction',d.direction],['Entry',String(d.entry)],['Exit',String(d.exit)],['Entry date / time',d.entry_date+' '+d.entry_time],['Exit date / time',d.exit_date+' '+d.exit_time],['Position units',String(d.size)],['Stop loss',String(d.stop_loss)],['Take profit',String(d.take_profit)],['Value per unit',String(d.value_per_unit)],['Costs','USD '+d.cost_usd.toFixed(2)]]:[]),...(d.lifecycle?[['Initial cost','USD 1.00'],['Added entry date / time',d.entry_date+' '+d.add_time],['Added entry price',String(d.add_entry)],['Added units',String(d.add_units)],['Added stop / target',d.add_stop_loss+' / '+d.add_take_profit],['Added entry cost','USD 0.50'],['Partial close date / time',d.entry_date+' '+d.partial_time],['Partial close leg',d.partial_leg],['Partial units / exit',d.partial_units+' / '+d.partial_exit],['Partial gross','USD 2.00'],['Stop adjustment date / time',d.entry_date+' '+d.adjust_time],['Adjusted leg',d.adjust_leg],['New stop',String(d.adjust_stop_loss)],['Final units',String(d.final_units)],['Final gross','USD 10.00'],['Exit cost','USD 0.50']]:[]),...(d.etfSale?[['Units sold',String(d.units)],['Price per unit','NT$'+d.price.toFixed(2)],['Fees','NT$'+d.fees.toFixed(2)],['Gross proceeds','NT$'+(d.units*d.price).toFixed(2)],['Cost basis','FIFO historical acquisition cost']]:[]),...(d.etf?[['Units',String(d.units)],['Price per unit','NT$'+String(d.price)],['Trading fees','NT$'+String(d.fees)]]:[]),...(d.linkedETF?[['Bank before → after','NT$'+d.preview.bank_before.toFixed(2)+' → NT$'+d.preview.bank_after.toFixed(2)],['ETF reserve before → after','NT$'+d.preview.reserve_before.toFixed(2)+' → NT$'+d.preview.reserve_after.toFixed(2)],['Combined liquid assets','NT$'+d.preview.combined_after.toFixed(2)+' (unchanged)'],['ETF units unchanged',String(d.preview.units_unchanged)],['Acquisition cost unchanged','NT$'+d.preview.acquisition_cost_unchanged.toFixed(2)],['Market valuation','Pending; not assumed to equal acquisition cost'],['Reference',d.preview.reference],['Pinned Budgeting revision',String(d.revisions.budgeting)],['Pinned ETF revision',String(d.revisions.etf)],['Commit scope','Both module records or neither']]:[]),...(d.linked?[['Bank before → after','NT$'+d.preview.bank_before.toFixed(2)+' → NT$'+d.preview.bank_after.toFixed(2)],['Savings before → after','NT$'+d.preview.savings_before.toFixed(2)+' → NT$'+d.preview.savings_after.toFixed(2)],['Combined assets','NT$'+d.preview.combined_after.toFixed(2)+' (unchanged)'],['Reference',d.preview.reference],['Pinned Budgeting revision',String(d.revisions.budgeting)],['Pinned Cash Savings revision',String(d.revisions.cash_savings)],['Commit scope','Both module records or neither']]:[]),['Expires',new Date(expiry).toLocaleString()],['Scope','Synthetic staging only']]){
+  const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;$('details').append(dt,dd);
+ }
+ $('login').hidden=true;$('review').hidden=false;$('approve').disabled=false;say('Review these exact details before approving. Nothing has been registered.');
+}
+function displayProgress(){ $('progress').textContent='Proposal '+Math.min(index+1,ids.length)+' of '+ids.length; $('results').textContent=decisions.map((d,i)=>(i+1)+'. '+d.label+': '+d.status).join(' | '); }
+function endReview(message){token=null;review=null;id=null;$('review').hidden=true;$('login').hidden=true;displayProgress();say(message);}
+function modules(v){return Object.keys(v.manifest.operations).sort();}
+function label(v){const d=operation(v);return d.moduleLabel+' / '+d.typeLabel;}
+async function status(){return rpc('aurum_staging_native_owner_status',{p_id:id});}
+async function advance(){
+ review=null;$('review').hidden=true;
+ while(index<ids.length){
+  id=ids[index];displayProgress();say('Checking proposal '+(index+1)+'…');
+  let st;
+  try{st=await status();operation(st);}catch{decisions.push({label:'Proposal '+(index+1),status:'Unavailable or unsupported; not approved'});index++;continue;}
+  const ms=modules(st),name=label(st);
+  if(st.status==='completed'||st.status==='approved'){
+   if(st.status==='approved')ms.forEach(m=>usedModules.add(m));
+   decisions.push({label:name,status:st.status==='approved'?'Already authorized':'Already completed'});index++;continue;
+  }
+  if(ms.some(m=>usedModules.has(m))){decisions.push({label:name,status:'Deferred: overlapping module revision'});index++;continue;}
+  if(st.status!=='pending'||!Number.isFinite(Date.parse(st.expires_at))||Date.parse(st.expires_at)<=Date.now()){decisions.push({label:name,status:'Expired or unavailable; not approved'});index++;continue;}
+  try{const v=await rpc('aurum_staging_native_review',{p_id:id});operation(v);if(v.status!=='pending'||modules(v).join('|')!==ms.join('|'))throw Error('Proposal changed');show(v);$('skip').disabled=false;displayProgress();return;}
+  catch{decisions.push({label:name,status:'Review failed; not approved'});index++;}
+ }
+ endReview('Review finished. Return to ChatGPT to execute only independently authorized proposals. Deferred proposals require fresh revisions.');
+}
+if(!validIds){say('Invalid review link: supply one to eight distinct proposal IDs.');}
+else{$('login').hidden=false;displayProgress();say('Sign in using your existing staging account.');}
+$('login').onsubmit=async e=>{
+ e.preventDefault();if(busy||!validIds)return;busy=true;$('signin').disabled=true;
+ let password=$('password').value;$('password').value='';
+ try{say('Authenticating…');const v=await request('/auth/v1/token?grant_type=password',{email:$('email').value.trim(),password},false);password='';if(typeof v.access_token!=='string'||v.user?.is_anonymous===true)throw Error('Invalid session');token=v.access_token;$('login').hidden=true;await advance();}
+ catch{token=null;review=null;$('review').hidden=true;$('login').hidden=false;say('Unable to sign in or review. No new approval was submitted.');}
+ finally{password='';busy=false;$('signin').disabled=false;}
+};
+$('approve').onclick=async()=>{
+ if(busy||!token||!review)return;busy=true;$('approve').disabled=true;$('skip').disabled=true;$('cancel').disabled=true;
+ try{
+  if(Date.parse(review.expires_at)<=Date.now())throw Error('Expired');
+  const name=label(review),ms=modules(review);if(ms.some(m=>usedModules.has(m)))throw Error('Overlapping revision');
+  say('Recording authorization…');let v;
+  try{v=await rpc('aurum_staging_native_approve',{p_id:id,p_digest:review.review_digest});}catch{v=await status();}
+  operation(v);if(!['approved','completed'].includes(v.status))throw Error('Approval not confirmed');
+  if(v.status==='approved')ms.forEach(m=>usedModules.add(m));decisions.push({label:name,status:v.status==='approved'?'Authorized':'Already completed'});index++;await advance();
+ }catch{token=null;review=null;$('review').hidden=true;$('login').hidden=false;displayProgress();say('Approval uncertain or expired. Sign in again to recover the same proposal status. This page never executes it.');}
+ finally{busy=false;$('cancel').disabled=false;$('skip').disabled=false;}
+};
+$('skip').onclick=async()=>{if(busy||!token||!review)return;busy=true;$('approve').disabled=true;$('skip').disabled=true;$('cancel').disabled=true;try{decisions.push({label:label(review),status:'Skipped; not approved'});index++;await advance();}finally{busy=false;$('skip').disabled=false;$('cancel').disabled=false;}};
+$('cancel').onclick=()=>{if(!busy)endReview('Review ended. Previously recorded authorizations remain valid; other proposals were not approved.');};
+</script></body></html>
